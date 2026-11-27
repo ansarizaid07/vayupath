@@ -2,7 +2,7 @@
 
 **PromptWars: Virtual Challenge 6**
 
-- **Live Demo:** `[Live Demo URL]`
+- **Live Demo:** `https://vayupath.vercel.app/`
 - **Demo Video:** `[Demo Video Link]`
 
 > **Disclaimer:** *For awareness and daily planning only — not medical advice.* Always consult a qualified healthcare professional for medical symptoms or treatment decisions.
