@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="VayuPath icon">
+  <rect width="512" height="512" rx="96" fill="#0f172a"/>
+  <path d="M112 208h204c34 0 60-24 60-54s-26-54-60-54c-28 0-50 18-56 42" fill="none" stroke="#34d399" stroke-width="32" stroke-linecap="round"/>
+  <path d="M96 276h268c32 0 56 22 56 50s-24 50-56 50c-26 0-46-16-52-38" fill="none" stroke="#f8fafc" stroke-width="32" stroke-linecap="round"/>
+  <path d="M136 344h132c24 0 42 18 42 40s-18 40-42 40" fill="none" stroke="#38bdf8" stroke-width="28" stroke-linecap="round"/>
+</svg>
