@@ -1,13 +1,14 @@
 import { GoogleGenAI, Type, type Schema } from '@google/genai';
 import { NextResponse } from 'next/server';
 import {
-  generateFallbackAssistantResponse,
-  type AssistantRequestContext,
-  type AssistantStructuredResponse,
-} from '@/lib/fallbackAssistant';
-import { DEFAULT_HOUSEHOLD_PROFILE, sanitizeHouseholdProfile } from '@/lib/household';
-import type { Language } from '@/lib/i18n';
-import { KNOWLEDGE_BASE_ENTRIES } from '@/lib/knowledgeBase';
+  GEMINI_MODEL_ID,
+  GEMINI_TEMPERATURE,
+  GEMINI_TIMEOUT_MS,
+  KNOWLEDGE_BASE_ENTRIES,
+} from '@/constants/knowledgeBase';
+import { validateAssistantRequest } from '@/lib/assistantValidation';
+import { generateFallbackAssistantResponse } from '@/lib/fallbackAssistant';
+import type { AssistantStructuredResponse } from '@/types/assistant';
 
 const RESPONSE_SCHEMA: Schema = {
   type: Type.OBJECT,
@@ -48,46 +49,26 @@ const RESPONSE_SCHEMA: Schema = {
   ],
 };
 
-function sanitizeContext(body: Partial<AssistantRequestContext>): AssistantRequestContext {
-  const language: Language = body.language === 'hi' ? 'hi' : 'en';
-  const question =
-    typeof body.question === 'string' && body.question.trim().length > 0
-      ? body.question.trim().slice(0, 500)
-      : language === 'hi'
-        ? 'आज के लिए सबसे सुरक्षित वेंटिलेशन और यात्रा योजना क्या है?'
-        : 'What is the safest ventilation and commute plan today?';
-
-  return {
-    question,
-    language,
-    cityName:
-      typeof body.cityName === 'string' && body.cityName.trim()
-        ? body.cityName.trim().slice(0, 80)
-        : 'Delhi',
-    cpcbAqi: Number.isFinite(body.cpcbAqi) ? Math.round(Number(body.cpcbAqi)) : 180,
-    usEpaAqi: Number.isFinite(body.usEpaAqi) ? Math.round(Number(body.usEpaAqi)) : 205,
-    pm25: Number.isFinite(body.pm25) ? Number(Number(body.pm25).toFixed(1)) : 84,
-    safestWindowRange:
-      typeof body.safestWindowRange === 'string' && body.safestWindowRange.trim()
-        ? body.safestWindowRange.trim().slice(0, 40)
-        : '2 PM – 4 PM',
-    worstWindowRange:
-      typeof body.worstWindowRange === 'string' && body.worstWindowRange.trim()
-        ? body.worstWindowRange.trim().slice(0, 40)
-        : '7 AM – 9 AM',
-    profile: sanitizeHouseholdProfile(body.profile ?? DEFAULT_HOUSEHOLD_PROFILE),
-  };
-}
-
-export async function POST(request: Request) {
-  let rawBody: Partial<AssistantRequestContext> = {};
+export async function POST(request: Request): Promise<NextResponse> {
+  let rawBody: unknown;
   try {
-    rawBody = (await request.json()) as Partial<AssistantRequestContext>;
+    rawBody = await request.json();
   } catch {
-    rawBody = {};
+    return NextResponse.json(
+      { error: 'Malformed JSON body.' },
+      { status: 400 },
+    );
   }
 
-  const ctx = sanitizeContext(rawBody);
+  const validation = validateAssistantRequest(rawBody);
+  if (!validation.ok) {
+    return NextResponse.json(
+      { error: validation.error, details: validation.details },
+      { status: 400 },
+    );
+  }
+
+  const ctx = validation.data;
   const apiKey = process.env.GEMINI_API_KEY?.trim();
 
   if (!apiKey) {
@@ -126,18 +107,21 @@ export async function POST(request: Request) {
     });
 
     const timeoutPromise = new Promise<never>((_, reject) =>
-      setTimeout(() => reject(new Error('Gemini request timeout')), 12000),
+      setTimeout(
+        () => reject(new Error('Gemini request timeout')),
+        GEMINI_TIMEOUT_MS,
+      ),
     );
 
     const response = await Promise.race([
       ai.models.generateContent({
-        model: 'gemini-3.5-flash-lite',
+        model: GEMINI_MODEL_ID,
         contents: userPrompt,
         config: {
           systemInstruction,
           responseMimeType: 'application/json',
           responseSchema: RESPONSE_SCHEMA,
-          temperature: 0.2,
+          temperature: GEMINI_TEMPERATURE,
         },
       }),
       timeoutPromise,
@@ -148,7 +132,10 @@ export async function POST(request: Request) {
       return NextResponse.json(generateFallbackAssistantResponse(ctx));
     }
 
-    const parsed = JSON.parse(text) as Omit<AssistantStructuredResponse, 'mode'>;
+    const parsed = JSON.parse(text) as Omit<
+      AssistantStructuredResponse,
+      'mode'
+    >;
     if (
       typeof parsed.answer !== 'string' ||
       !Array.isArray(parsed.actionItems)
@@ -156,6 +143,7 @@ export async function POST(request: Request) {
       return NextResponse.json(generateFallbackAssistantResponse(ctx));
     }
 
+    const fallback = generateFallbackAssistantResponse(ctx);
     const structured: AssistantStructuredResponse = {
       answer: parsed.answer,
       actionItems: parsed.actionItems.slice(0, 5),
@@ -166,20 +154,17 @@ export async function POST(request: Request) {
       disclaimer:
         typeof parsed.disclaimer === 'string' && parsed.disclaimer.trim()
           ? parsed.disclaimer
-          : ctx.language === 'hi'
-            ? 'केवल जागरूकता और दैनिक योजना के लिए — चिकित्सीय सलाह नहीं।'
-            : 'For awareness and daily planning only — not medical advice.',
+          : fallback.disclaimer,
       suggestedQuestions:
         Array.isArray(parsed.suggestedQuestions) &&
         parsed.suggestedQuestions.length > 0
           ? parsed.suggestedQuestions.slice(0, 3)
-          : generateFallbackAssistantResponse(ctx).suggestedQuestions,
+          : fallback.suggestedQuestions,
       mode: 'gemini',
     };
 
     return NextResponse.json(structured);
   } catch {
-    // Rate limit, invalid key, network block, or JSON parse failure -> deterministic fallback
     return NextResponse.json(generateFallbackAssistantResponse(ctx));
   }
 }

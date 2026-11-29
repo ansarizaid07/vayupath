@@ -1,15 +1,17 @@
 'use client';
 
-import { Info, RotateCcw, Users } from 'lucide-react';
-import {
-  DEFAULT_HOUSEHOLD_PROFILE,
-  estimateDailyPm25Inhalation,
-  type CommuteMode,
-  type CookingFuel,
-  type HouseholdProfile,
-} from '@/lib/household';
-import type { Language } from '@/lib/i18n';
-import { PHASE_B_TRANSLATIONS } from '@/lib/i18nPhaseB';
+import { RotateCcw, Users } from 'lucide-react';
+import { DEFAULT_HOUSEHOLD_PROFILE } from '@/constants/household';
+import { estimateDailyPm25Inhalation } from '@/lib/household';
+import { TRANSLATIONS } from '@/lib/i18n';
+import type {
+  CommuteMode,
+  CookingFuel,
+  HouseholdProfile,
+} from '@/types/household';
+import type { Language } from '@/types/i18n';
+import { ExposureEstimateCard } from './ExposureEstimateCard';
+import { HouseholdMemberSteppers } from './HouseholdMemberSteppers';
 
 interface HouseholdProfilerProps {
   profile: HouseholdProfile;
@@ -18,7 +20,7 @@ interface HouseholdProfilerProps {
   language: Language;
 }
 
-const COMMUTE_MODES: CommuteMode[] = [
+const COMMUTE_MODES: readonly CommuteMode[] = [
   'car',
   'two_wheeler',
   'public_transit',
@@ -32,25 +34,8 @@ export function HouseholdProfiler({
   outdoorPm25,
   language,
 }: HouseholdProfilerProps) {
-  const t = PHASE_B_TRANSLATIONS[language].profiler;
+  const t = TRANSLATIONS[language].profiler;
   const estimate = estimateDailyPm25Inhalation(profile, outdoorPm25);
-
-  const tierStyles: Record<typeof estimate.riskTier, string> = {
-    low: 'border-emerald-300 bg-emerald-50 text-emerald-950',
-    moderate: 'border-amber-300 bg-amber-50 text-amber-950',
-    elevated: 'border-orange-300 bg-orange-50 text-orange-950',
-    high: 'border-red-300 bg-red-50 text-red-950',
-  };
-
-  function updateCount(
-    key: 'adults' | 'childrenUnder12' | 'seniors60Plus',
-    delta: number,
-    min: number,
-    max: number,
-  ) {
-    const nextVal = Math.min(max, Math.max(min, profile[key] + delta));
-    onChange({ ...profile, [key]: nextVal });
-  }
 
   return (
     <section
@@ -80,50 +65,8 @@ export function HouseholdProfiler({
         </button>
       </div>
 
-      {/* Member Steppers */}
-      <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-        {(
-          [
-            { key: 'adults', label: t.adultsLabel, min: 0, max: 12 },
-            { key: 'childrenUnder12', label: t.childrenLabel, min: 0, max: 10 },
-            { key: 'seniors60Plus', label: t.seniorsLabel, min: 0, max: 10 },
-          ] as const
-        ).map((item) => (
-          <div
-            key={item.key}
-            className="flex items-center justify-between rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
-          >
-            <span className="text-sm font-semibold text-slate-900">
-              {item.label}
-            </span>
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                aria-label={`${item.label} -`}
-                onClick={() => updateCount(item.key, -1, item.min, item.max)}
-                disabled={profile[item.key] <= item.min}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-base font-bold text-slate-900 hover:bg-slate-100 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-slate-950"
-              >
-                −
-              </button>
-              <span className="w-5 text-center text-sm font-bold text-slate-950 tabular-nums">
-                {profile[item.key]}
-              </span>
-              <button
-                type="button"
-                aria-label={`${item.label} +`}
-                onClick={() => updateCount(item.key, 1, item.min, item.max)}
-                disabled={profile[item.key] >= item.max}
-                className="flex h-8 w-8 items-center justify-center rounded-lg border border-slate-300 bg-white text-base font-bold text-slate-900 hover:bg-slate-100 disabled:opacity-40 focus-visible:outline-2 focus-visible:outline-slate-950"
-              >
-                +
-              </button>
-            </div>
-          </div>
-        ))}
-      </div>
+      <HouseholdMemberSteppers profile={profile} onChange={onChange} t={t} />
 
-      {/* Sensitivity, Purifier, Fuel & Commute */}
       <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
         <label className="flex cursor-pointer items-start gap-3 rounded-xl border border-slate-200 bg-slate-50 p-3">
           <input
@@ -220,60 +163,7 @@ export function HouseholdProfiler({
         </div>
       </div>
 
-      {/* Indicative Exposure Output */}
-      <div className="mt-4 rounded-xl border border-slate-300 bg-slate-50 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-bold text-slate-950">{t.estimateHeading}</h4>
-          <span
-            className={`inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-bold ${tierStyles[estimate.riskTier]}`}
-          >
-            {t.riskTierLabel}: {t.riskTiers[estimate.riskTier]}
-          </span>
-        </div>
-
-        <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
-          <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-            <p className="text-[11px] font-semibold text-slate-600">
-              {t.effective24hLabel}
-            </p>
-            <p className="mt-1 text-lg font-extrabold text-slate-950 tabular-nums">
-              {estimate.effective24hPm25} µg/m³
-            </p>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-            <p className="text-[11px] font-semibold text-slate-600">
-              {t.indoorPmLabel}
-            </p>
-            <p className="mt-1 text-lg font-extrabold text-slate-950 tabular-nums">
-              {estimate.indoorPm25} µg/m³
-            </p>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-            <p className="text-[11px] font-semibold text-slate-600">
-              {t.dailyMassLabel}
-            </p>
-            <p className="mt-1 text-lg font-extrabold text-slate-950 tabular-nums">
-              ~{estimate.estimatedDailyMicrograms} µg/day
-            </p>
-          </div>
-          <div className="rounded-lg border border-slate-200 bg-white p-2.5">
-            <p className="text-[11px] font-semibold text-slate-600">
-              {t.cigaretteEqLabel}
-            </p>
-            <p className="mt-1 text-lg font-extrabold text-slate-950 tabular-nums">
-              ~{estimate.berkeleyEarthCigaretteEq} / day
-            </p>
-            <p className="text-[11px] font-medium text-slate-600 tabular-nums">
-              {estimate.whoGuidelineRatio}× ({t.whoRatioLabel})
-            </p>
-          </div>
-        </div>
-
-        <p className="mt-3 flex items-start gap-1.5 text-xs font-medium text-slate-700">
-          <Info className="mt-0.5 h-4 w-4 shrink-0 text-slate-700" aria-hidden="true" />
-          <span>{t.educationalDisclaimer}</span>
-        </p>
-      </div>
+      <ExposureEstimateCard estimate={estimate} t={t} />
     </section>
   );
 }

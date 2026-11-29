@@ -60,5 +60,35 @@ describe('calculateRoomAch & DIY Corsi-Rosenthal Box Sizer', () => {
         cadrCfm: 250,
       }),
     ).toBeNull();
+    expect(
+      calculateRoomAch({
+        length: 10,
+        width: 10,
+        height: Number.NaN,
+        unit: 'ft',
+        cadrCfm: 250,
+      }),
+    ).toBeNull();
+    expect(
+      calculateRoomAch({
+        length: 10,
+        width: 10,
+        height: 10,
+        unit: 'ft',
+        cadrCfm: 0,
+      }),
+    ).toBeNull();
+  });
+
+  it('clamps minimum 80% reduction duration to at least 1 minute for oversized CADR', () => {
+    const tinyRoom = calculateRoomAch({
+      length: 4,
+      width: 4,
+      height: 8,
+      unit: 'ft',
+      cadrCfm: 600,
+    });
+    expect(tinyRoom?.minutesTo80PercentReduction).toBeGreaterThanOrEqual(1);
+    expect(tinyRoom?.rating).toBe('excellent');
   });
 });

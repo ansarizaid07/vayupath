@@ -206,4 +206,46 @@ describe('analyzeAirRhythm', () => {
     expect(analysis?.hours[15].isSafestWindow).toBe(true);
     expect(analysis?.hours[7].isWorstWindow).toBe(true);
   });
+
+  it('handles extreme >500 concentrations, negative/null values, and short series gracefully', () => {
+    const extremeCpcb = calculateCpcbAqi({
+      pm2_5: 850,
+      pm10: 1200,
+      no2: 900,
+      so2: 2500,
+      co: 60000,
+      o3: 1100,
+    });
+    expect(extremeCpcb?.aqi).toBe(500);
+    expect(extremeCpcb?.category).toBe('severe');
+
+    const extremeEpa = calculateUsEpaAqi({ pm2_5: 700, pm10: 900 });
+    expect(extremeEpa?.aqi).toBe(500);
+    expect(extremeEpa?.category).toBe('hazardous');
+
+    expect(
+      calculateCpcbAqi({
+        pm2_5: null,
+        pm10: null,
+        no2: null,
+        so2: null,
+        co: null,
+        o3: null,
+      }),
+    ).toBeNull();
+    expect(calculateUsEpaAqi({ pm2_5: -10, pm10: Number.NaN })).toBeNull();
+    expect(
+      analyzeAirRhythm([
+        {
+          time: '2026-11-27T00:00',
+          pm2_5: 40,
+          pm10: null,
+          no2: null,
+          so2: null,
+          co: null,
+          o3: null,
+        },
+      ]),
+    ).toBeNull();
+  });
 });

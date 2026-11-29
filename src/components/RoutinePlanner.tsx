@@ -2,15 +2,12 @@
 
 import { useState } from 'react';
 import { CalendarPlus, Check, Clock } from 'lucide-react';
-import type { VentilationWindow } from '@/lib/aqi';
-import type { HouseholdProfile } from '@/lib/household';
-import type { Language } from '@/lib/i18n';
-import { PHASE_B_TRANSLATIONS } from '@/lib/i18nPhaseB';
-import {
-  buildRoutineIcs,
-  generateHouseholdRoutine,
-  type RoutineHorizon,
-} from '@/lib/routines';
+import { TRANSLATIONS } from '@/lib/i18n';
+import { buildRoutineIcs, generateHouseholdRoutine } from '@/lib/routines';
+import type { VentilationWindow } from '@/types/aqi';
+import type { HouseholdProfile } from '@/types/household';
+import type { Language } from '@/types/i18n';
+import type { RoutineHorizon, RoutineSlotCategory } from '@/types/routines';
 
 interface RoutinePlannerProps {
   profile: HouseholdProfile;
@@ -20,6 +17,14 @@ interface RoutinePlannerProps {
   cityName: string;
   language: Language;
 }
+
+const CATEGORY_BADGES: Record<RoutineSlotCategory, string> = {
+  ventilation: 'border-emerald-300 bg-emerald-50 text-emerald-950',
+  outing: 'border-teal-300 bg-teal-50 text-teal-950',
+  commute: 'border-sky-300 bg-sky-50 text-sky-950',
+  seal: 'border-red-300 bg-red-50 text-red-950',
+  indoor: 'border-amber-300 bg-amber-50 text-amber-950',
+};
 
 export function RoutinePlanner({
   profile,
@@ -32,8 +37,7 @@ export function RoutinePlanner({
   const [horizon, setHorizon] = useState<RoutineHorizon>('1d');
   const [exported, setExported] = useState(false);
 
-  const t = PHASE_B_TRANSLATIONS[language].routine;
-
+  const t = TRANSLATIONS[language].routine;
   const routineInput = {
     profile,
     cpcbAqi,
@@ -45,7 +49,7 @@ export function RoutinePlanner({
 
   const plans = generateHouseholdRoutine(routineInput, horizon);
 
-  function handleExportIcs() {
+  function handleExportIcs(): void {
     const icsPayload = buildRoutineIcs(routineInput, horizon);
     const blob = new Blob([icsPayload], {
       type: 'text/calendar;charset=utf-8',
@@ -62,14 +66,6 @@ export function RoutinePlanner({
     setExported(true);
     setTimeout(() => setExported(false), 4000);
   }
-
-  const categoryBadge: Record<string, string> = {
-    ventilation: 'border-emerald-300 bg-emerald-50 text-emerald-950',
-    outing: 'border-teal-300 bg-teal-50 text-teal-950',
-    commute: 'border-sky-300 bg-sky-50 text-sky-950',
-    seal: 'border-red-300 bg-red-50 text-red-950',
-    indoor: 'border-amber-300 bg-amber-50 text-amber-950',
-  };
 
   return (
     <section
@@ -175,7 +171,7 @@ export function RoutinePlanner({
                       {slot.title}
                     </span>
                     <span
-                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums ${categoryBadge[slot.category]}`}
+                      className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-bold tabular-nums ${CATEGORY_BADGES[slot.category]}`}
                     >
                       <Clock className="h-3 w-3" aria-hidden="true" />
                       {slot.timeWindow}

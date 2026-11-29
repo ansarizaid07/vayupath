@@ -1,12 +1,12 @@
 'use client';
 
 import { ShieldAlert, Wind } from 'lucide-react';
-import type { Language, Translations } from '@/lib/i18n';
+import type { AppTranslations, Language } from '@/types/i18n';
 
 interface TopBarProps {
   language: Language;
   onLanguageChange: (lang: Language) => void;
-  t: Translations;
+  t: AppTranslations;
 }
 
 export function TopBar({ language, onLanguageChange, t }: TopBarProps) {

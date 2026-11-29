@@ -1,17 +1,18 @@
 import { cacheLife } from 'next/cache';
 import { VayuPathApp } from '@/components/VayuPathApp';
 import {
-  buildDashboardSnapshot,
-  fetchAirQualityData,
-  type InitialDashboardSnapshot,
-} from '@/lib/aqi';
-import { QUICK_CITIES } from '@/lib/cities';
+  OPEN_METEO_REVALIDATE_SECONDS,
+  OPEN_METEO_SERVER_TIMEOUT_MS,
+  QUICK_CITIES,
+} from '@/constants/aqi';
+import { buildDashboardSnapshot, fetchAirQualityData } from '@/lib/aqi';
+import type { InitialDashboardSnapshot } from '@/types/aqi';
 
 async function getInitialDelhiSnapshot(): Promise<InitialDashboardSnapshot | null> {
   'use cache';
   cacheLife({
     stale: 300,
-    revalidate: 900,
+    revalidate: OPEN_METEO_REVALIDATE_SECONDS,
     expire: 3600,
   });
 
@@ -20,8 +21,8 @@ async function getInitialDelhiSnapshot(): Promise<InitialDashboardSnapshot | nul
     const raw = await fetchAirQualityData(
       delhi.latitude,
       delhi.longitude,
-      AbortSignal.timeout(5000),
-      900,
+      AbortSignal.timeout(OPEN_METEO_SERVER_TIMEOUT_MS),
+      OPEN_METEO_REVALIDATE_SECONDS,
     );
     return buildDashboardSnapshot(raw);
   } catch {

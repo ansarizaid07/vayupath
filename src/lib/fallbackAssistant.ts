@@ -4,37 +4,29 @@
  * GEMINI_API_KEY is missing, invalid, or rate-limited.
  */
 
-import type { HouseholdProfile } from './household';
-import type { Language } from './i18n';
-import { KNOWLEDGE_BASE_ENTRIES, type KnowledgeTopic } from './knowledgeBase';
+import { KNOWLEDGE_BASE_ENTRIES } from '@/constants/knowledgeBase';
+import type {
+  AssistantRequestContext,
+  AssistantStructuredResponse,
+  KnowledgeTopic,
+} from '@/types/assistant';
+import type { Language } from '@/types/i18n';
 
-export interface AssistantRequestContext {
-  question: string;
-  language: Language;
-  cityName: string;
-  cpcbAqi: number;
-  usEpaAqi: number;
-  pm25: number;
-  safestWindowRange: string;
-  worstWindowRange: string;
-  profile: HouseholdProfile;
-}
+export type {
+  AssistantRequestContext,
+  AssistantStructuredResponse,
+} from '@/types/assistant';
 
-export interface AssistantStructuredResponse {
-  answer: string;
-  actionItems: string[];
-  citations: string[];
-  disclaimer: string;
-  suggestedQuestions: string[];
-  mode: 'gemini' | 'fallback';
-}
-
-function detectTopic(question: string): KnowledgeTopic | 'general' {
+/**
+ * Classifies a user question (English or Hindi) into a grounded knowledge topic.
+ *
+ * @param question - User question string.
+ * @returns Matched knowledge topic or `'general'`.
+ */
+export function detectTopic(question: string): KnowledgeTopic | 'general' {
   const q = question.toLowerCase();
 
-  if (
-    /(mask|n95|n99|ffp2|respirator|cloth|scarf|मास्क|एन95|कपड़ा)/.test(q)
-  ) {
+  if (/(mask|n95|n99|ffp2|respirator|cloth|scarf|मास्क|एन95|कपड़ा)/.test(q)) {
     return 'mask_fit';
   }
   if (
@@ -65,9 +57,7 @@ function detectTopic(question: string): KnowledgeTopic | 'general' {
   ) {
     return 'low_emission_swaps';
   }
-  if (
-    /(cpcb|epa|differ|scale|aqi|band|score|अंतर|पैमाना|मानक)/.test(q)
-  ) {
+  if (/(cpcb|epa|differ|scale|aqi|band|score|अंतर|पैमाना|मानक)/.test(q)) {
     return 'cpcb_bands';
   }
   return 'general';
@@ -88,6 +78,13 @@ function getSuggestedQuestions(language: Language): string[] {
   ];
 }
 
+/**
+ * Generates a deterministic, knowledge-base-grounded response tailored to the
+ * live city AQI, safest/worst windows, and household profile.
+ *
+ * @param ctx - Sanitized assistant request context.
+ * @returns Structured bilingual response with `mode: 'fallback'`.
+ */
 export function generateFallbackAssistantResponse(
   ctx: AssistantRequestContext,
 ): AssistantStructuredResponse {

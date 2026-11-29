@@ -1,24 +1,29 @@
 'use client';
 
 import { useState } from 'react';
-import { Building2, Check, Copy, Share2 } from 'lucide-react';
-import { formatHourLabel, type VentilationWindow } from '@/lib/aqi';
-import type { CityOption } from '@/lib/cities';
+import { Building2 } from 'lucide-react';
+import { COMMUNITY_LIMITS } from '@/constants/community';
+import { formatHourLabel } from '@/lib/aqi';
 import {
   calculateCommunityImpact,
   formatBilingualSmogAlert,
 } from '@/lib/community';
-import type { Language, Translations } from '@/lib/i18n';
-import { PHASE_B_TRANSLATIONS } from '@/lib/i18nPhaseB';
+import { getCpcbCategoryLabel, TRANSLATIONS } from '@/lib/i18n';
+import type {
+  CityOption,
+  CpcbCategoryId,
+  VentilationWindow,
+} from '@/types/aqi';
+import type { Language } from '@/types/i18n';
+import { SmogAlertCard } from './SmogAlertCard';
 
 interface CommunitySimulatorProps {
   city: CityOption;
   cpcbAqi: number;
-  cpcbCategoryId: keyof Translations['cpcbCategories'];
+  cpcbCategoryId: CpcbCategoryId;
   safestWindow: VentilationWindow;
   worstWindow: VentilationWindow;
   language: Language;
-  tPhaseA: Translations;
 }
 
 export function CommunitySimulator({
@@ -28,13 +33,15 @@ export function CommunitySimulator({
   safestWindow,
   worstWindow,
   language,
-  tPhaseA,
 }: CommunitySimulatorProps) {
-  const [families, setFamilies] = useState<number>(40);
-  const [weeklyTrips, setWeeklyTrips] = useState<number>(4);
-  const [copied, setCopied] = useState<boolean>(false);
+  const [families, setFamilies] = useState<number>(
+    COMMUNITY_LIMITS.defaultFamilies,
+  );
+  const [weeklyTrips, setWeeklyTrips] = useState<number>(
+    COMMUNITY_LIMITS.defaultWeeklyTrips,
+  );
 
-  const t = PHASE_B_TRANSLATIONS[language].community;
+  const t = TRANSLATIONS[language].community;
   const impact = calculateCommunityImpact(families, weeklyTrips);
 
   const safestRange = `${formatHourLabel(safestWindow.startTime)} – ${formatHourLabel(safestWindow.windowEndLabelTime)}`;
@@ -44,59 +51,11 @@ export function CommunitySimulator({
     cityNameEn: city.nameEn,
     cityNameHi: city.nameHi,
     cpcbAqi,
-    cpcbCategoryEn: tPhaseA.cpcbCategories[cpcbCategoryId].label,
-    cpcbCategoryHi:
-      language === 'hi'
-        ? tPhaseA.cpcbCategories[cpcbCategoryId].label
-        : (
-            {
-              good: 'अच्छा',
-              satisfactory: 'संतोषजनक',
-              moderate: 'मध्यम',
-              poor: 'खराब',
-              very_poor: 'बहुत खराब',
-              severe: 'गंभीर',
-            } as const
-          )[cpcbCategoryId],
+    cpcbCategoryEn: getCpcbCategoryLabel(cpcbCategoryId, 'en'),
+    cpcbCategoryHi: getCpcbCategoryLabel(cpcbCategoryId, 'hi'),
     safestWindowRange: safestRange,
     worstWindowRange: worstRange,
   });
-
-  async function handleCopyAlert() {
-    try {
-      await navigator.clipboard.writeText(alertMessage);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 3500);
-    } catch {
-      // Fallback textarea selection if clipboard permission is unavailable
-      const ta = document.createElement('textarea');
-      ta.value = alertMessage;
-      ta.setAttribute('readonly', '');
-      ta.style.position = 'fixed';
-      ta.style.opacity = '0';
-      document.body.appendChild(ta);
-      ta.select();
-      document.execCommand('copy');
-      ta.remove();
-      setCopied(true);
-      setTimeout(() => setCopied(false), 3500);
-    }
-  }
-
-  async function handleWebShare() {
-    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
-      try {
-        await navigator.share({
-          title: `VayuPath Alert — ${city.nameEn}`,
-          text: alertMessage,
-        });
-        return;
-      } catch {
-        // User cancelled or share unsupported; fall back to copy
-      }
-    }
-    await handleCopyAlert();
-  }
 
   return (
     <section
@@ -119,7 +78,6 @@ export function CommunitySimulator({
         </div>
       </div>
 
-      {/* Interactive Sliders */}
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         <div className="rounded-xl border border-slate-200 bg-slate-50 p-4">
           <div className="flex items-center justify-between gap-2">
@@ -136,18 +94,18 @@ export function CommunitySimulator({
           <input
             id="rwa-families-slider"
             type="range"
-            min={10}
-            max={200}
-            step={5}
+            min={COMMUNITY_LIMITS.minFamilies}
+            max={COMMUNITY_LIMITS.maxFamilies}
+            step={COMMUNITY_LIMITS.familiesStep}
             value={families}
             aria-valuetext={`${families} ${t.familiesUnit}`}
             onChange={(e) => setFamilies(Number(e.target.value))}
             className="mt-3 h-2 w-full cursor-pointer accent-slate-900"
           />
           <div className="mt-1 flex justify-between text-[11px] font-semibold text-slate-600 tabular-nums">
-            <span>10</span>
+            <span>{COMMUNITY_LIMITS.minFamilies}</span>
             <span>100</span>
-            <span>200</span>
+            <span>{COMMUNITY_LIMITS.maxFamilies}</span>
           </div>
         </div>
 
@@ -166,23 +124,22 @@ export function CommunitySimulator({
           <input
             id="rwa-trips-slider"
             type="range"
-            min={1}
-            max={10}
-            step={1}
+            min={COMMUNITY_LIMITS.minTrips}
+            max={COMMUNITY_LIMITS.maxTrips}
+            step={COMMUNITY_LIMITS.tripsStep}
             value={weeklyTrips}
             aria-valuetext={`${weeklyTrips} ${t.tripsUnit}`}
             onChange={(e) => setWeeklyTrips(Number(e.target.value))}
             className="mt-3 h-2 w-full cursor-pointer accent-slate-900"
           />
           <div className="mt-1 flex justify-between text-[11px] font-semibold text-slate-600 tabular-nums">
-            <span>1</span>
+            <span>{COMMUNITY_LIMITS.minTrips}</span>
             <span>5</span>
-            <span>10</span>
+            <span>{COMMUNITY_LIMITS.maxTrips}</span>
           </div>
         </div>
       </div>
 
-      {/* Results */}
       <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div className="rounded-xl border border-emerald-300 bg-emerald-50 p-4 text-emerald-950">
           <p className="text-xs font-semibold text-emerald-900">
@@ -213,7 +170,6 @@ export function CommunitySimulator({
         </div>
       </div>
 
-      {/* Formula breakdown */}
       <div className="rounded-xl border border-slate-200 bg-slate-50 p-3.5 text-xs text-slate-800">
         <p className="font-bold text-slate-950">{t.formulaTitle}</p>
         <p className="mt-1 font-mono text-[11px] text-slate-800">
@@ -232,38 +188,11 @@ export function CommunitySimulator({
         </p>
       </div>
 
-      {/* Bilingual Smog Alert Card */}
-      <div className="rounded-xl border border-slate-300 bg-slate-50 p-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <h4 className="text-sm font-bold text-slate-950">{t.alertCardTitle}</h4>
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              onClick={handleCopyAlert}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-slate-900 px-3.5 py-2 text-xs font-bold text-white transition-colors hover:bg-slate-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
-            >
-              {copied ? (
-                <Check className="h-4 w-4" aria-hidden="true" />
-              ) : (
-                <Copy className="h-4 w-4" aria-hidden="true" />
-              )}
-              <span>{copied ? t.copiedAlertButton : t.copyAlertButton}</span>
-            </button>
-            <button
-              type="button"
-              onClick={handleWebShare}
-              className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-bold text-slate-900 transition-colors hover:bg-slate-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-slate-950"
-            >
-              <Share2 className="h-4 w-4" aria-hidden="true" />
-              <span>{t.shareAlertButton}</span>
-            </button>
-          </div>
-        </div>
-
-        <pre className="mt-3 max-h-60 overflow-auto rounded-lg border border-slate-200 bg-white p-3 font-sans text-xs leading-relaxed whitespace-pre-wrap text-slate-900">
-          {alertMessage}
-        </pre>
-      </div>
+      <SmogAlertCard
+        cityNameEn={city.nameEn}
+        alertMessage={alertMessage}
+        t={t}
+      />
     </section>
   );
 }

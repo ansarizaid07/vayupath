@@ -1,12 +1,14 @@
 'use client';
 
 import { useState } from 'react';
-import { Bot, CheckCircle2, Send, Sparkles } from 'lucide-react';
-import { formatHourLabel, type VentilationWindow } from '@/lib/aqi';
-import type { AssistantStructuredResponse } from '@/lib/fallbackAssistant';
-import type { HouseholdProfile } from '@/lib/household';
-import type { Language } from '@/lib/i18n';
-import { PHASE_B_TRANSLATIONS } from '@/lib/i18nPhaseB';
+import { Bot, Send } from 'lucide-react';
+import { formatHourLabel } from '@/lib/aqi';
+import { TRANSLATIONS } from '@/lib/i18n';
+import type { VentilationWindow } from '@/types/aqi';
+import type { AssistantStructuredResponse } from '@/types/assistant';
+import type { HouseholdProfile } from '@/types/household';
+import type { Language } from '@/types/i18n';
+import { AssistantReplyCard } from './AssistantReplyCard';
 
 interface AssistantPanelProps {
   cityName: string;
@@ -33,52 +35,44 @@ export function AssistantPanel({
   const [isSending, setIsSending] = useState(false);
   const [reply, setReply] = useState<AssistantStructuredResponse | null>(null);
 
-  const t = PHASE_B_TRANSLATIONS[language].assistant;
+  const t = TRANSLATIONS[language].assistant;
   const safestRange = `${formatHourLabel(safestWindow.startTime)} – ${formatHourLabel(safestWindow.windowEndLabelTime)}`;
   const worstRange = `${formatHourLabel(worstWindow.startTime)} – ${formatHourLabel(worstWindow.windowEndLabelTime)}`;
 
-  async function askAssistant(promptText: string) {
+  async function askAssistant(promptText: string): Promise<void> {
     const trimmed = promptText.trim();
     if (!trimmed) return;
     setIsSending(true);
     setQuestion(trimmed);
 
+    const payload = {
+      question: trimmed,
+      language,
+      cityName,
+      cpcbAqi,
+      usEpaAqi,
+      pm25,
+      safestWindowRange: safestRange,
+      worstWindowRange: worstRange,
+      profile,
+    };
+
     try {
       const response = await fetch('/api/assistant', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          question: trimmed,
-          language,
-          cityName,
-          cpcbAqi,
-          usEpaAqi,
-          pm25,
-          safestWindowRange: safestRange,
-          worstWindowRange: worstRange,
-          profile,
-        }),
+        body: JSON.stringify(payload),
       });
+      if (!response.ok) {
+        throw new Error(`Assistant HTTP ${response.status}`);
+      }
       const data = (await response.json()) as AssistantStructuredResponse;
       setReply(data);
     } catch {
-      // Even if the network itself is offline, degrade locally via fallback
       const { generateFallbackAssistantResponse } = await import(
         '@/lib/fallbackAssistant'
       );
-      setReply(
-        generateFallbackAssistantResponse({
-          question: trimmed,
-          language,
-          cityName,
-          cpcbAqi,
-          usEpaAqi,
-          pm25,
-          safestWindowRange: safestRange,
-          worstWindowRange: worstRange,
-          profile,
-        }),
-      );
+      setReply(generateFallbackAssistantResponse(payload));
     } finally {
       setIsSending(false);
     }
@@ -94,14 +88,16 @@ export function AssistantPanel({
           <Bot className="h-5 w-5" aria-hidden="true" />
         </span>
         <div>
-          <h3 id="assistant-heading" className="text-lg font-bold text-slate-950">
+          <h3
+            id="assistant-heading"
+            className="text-lg font-bold text-slate-950"
+          >
             {t.heading}
           </h3>
           <p className="text-xs text-slate-700 sm:text-sm">{t.subheading}</p>
         </div>
       </div>
 
-      {/* Quick Prompts */}
       <div className="mt-4">
         <p className="mb-2 text-xs font-bold text-slate-700 uppercase">
           {t.quickPromptsLabel}
@@ -121,7 +117,6 @@ export function AssistantPanel({
         </div>
       </div>
 
-      {/* Question Form */}
       <form
         onSubmit={(e) => {
           e.preventDefault();
@@ -150,80 +145,13 @@ export function AssistantPanel({
         </button>
       </form>
 
-      {/* Structured Response */}
       {reply && (
-        <div
-          aria-live="polite"
-          className="mt-5 space-y-4 rounded-xl border border-slate-300 bg-slate-50 p-4"
-        >
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-slate-300 bg-white px-2.5 py-0.5 text-xs font-bold text-slate-900">
-              <Sparkles className="h-3.5 w-3.5" aria-hidden="true" />
-              {reply.mode === 'gemini' ? t.modeGeminiLabel : t.modeFallbackLabel}
-            </span>
-          </div>
-
-          <p className="text-sm leading-relaxed font-medium text-slate-950">
-            {reply.answer}
-          </p>
-
-          <div>
-            <h4 className="text-xs font-bold tracking-wide text-slate-800 uppercase">
-              {t.actionItemsTitle}
-            </h4>
-            <ul className="mt-2 space-y-2">
-              {reply.actionItems.map((item) => (
-                <li
-                  key={item}
-                  className="flex items-start gap-2 rounded-lg border border-slate-200 bg-white p-2.5 text-xs leading-relaxed text-slate-900 sm:text-sm"
-                >
-                  <CheckCircle2
-                    className="mt-0.5 h-4 w-4 shrink-0 text-emerald-800"
-                    aria-hidden="true"
-                  />
-                  <span>{item}</span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="font-bold text-slate-800">{t.citationsTitle}:</span>
-            {reply.citations.map((src) => (
-              <span
-                key={src}
-                className="rounded-full border border-slate-300 bg-white px-2.5 py-0.5 font-semibold text-slate-800"
-              >
-                {src}
-              </span>
-            ))}
-          </div>
-
-          {reply.suggestedQuestions.length > 0 && (
-            <div className="border-t border-slate-200 pt-3">
-              <p className="mb-1.5 text-xs font-bold text-slate-700">
-                {t.followUpsTitle}
-              </p>
-              <div className="flex flex-wrap gap-2">
-                {reply.suggestedQuestions.map((followUp) => (
-                  <button
-                    key={followUp}
-                    type="button"
-                    disabled={isSending}
-                    onClick={() => void askAssistant(followUp)}
-                    className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-left text-xs font-semibold text-slate-900 hover:bg-slate-200 focus-visible:outline-2 focus-visible:outline-slate-950"
-                  >
-                    {followUp}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          <p className="text-xs font-semibold text-amber-950">
-            {reply.disclaimer}
-          </p>
-        </div>
+        <AssistantReplyCard
+          reply={reply}
+          isSending={isSending}
+          onSelectFollowUp={(q) => void askAssistant(q)}
+          t={t}
+        />
       )}
     </section>
   );

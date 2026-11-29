@@ -1,220 +1,63 @@
 /**
  * Pure Dual-Standard Air Quality Engine (India CPCB NAQI + US EPA 2024 AQI)
  * and 24-hour ventilation window analyzer.
+ */
+
+import {
+  CPCB_BREAKPOINTS,
+  GEOCODING_MAX_RESULTS,
+  MAX_AQI_SCORE,
+  MIN_CITY_QUERY_LENGTH,
+  OPEN_METEO_AIR_QUALITY_URL,
+  OPEN_METEO_CO_UG_TO_MG,
+  OPEN_METEO_FORECAST_DAYS,
+  OPEN_METEO_GEOCODING_URL,
+  US_EPA_BREAKPOINTS,
+} from '@/constants/aqi';
+import type {
+  AirRhythmAnalysis,
+  AqiSubIndex,
+  Breakpoint,
+  CpcbAqiResult,
+  CpcbCategoryId,
+  GeocodingResult,
+  HourlyAirQualityPoint,
+  HourlyChartDatum,
+  InitialDashboardSnapshot,
+  OpenMeteoAirQualityResponse,
+  PollutantConcentrations,
+  PollutantKey,
+  UsEpaAqiResult,
+  UsEpaCategoryId,
+  VentilationWindow,
+} from '@/types/aqi';
+
+export { CPCB_BREAKPOINTS, US_EPA_BREAKPOINTS } from '@/constants/aqi';
+export type {
+  AirRhythmAnalysis,
+  AqiSubIndex,
+  Breakpoint,
+  CpcbAqiResult,
+  CpcbCategoryId,
+  GeocodingResult,
+  HourlyAirQualityPoint,
+  HourlyChartDatum,
+  InitialDashboardSnapshot,
+  OpenMeteoAirQualityResponse,
+  PollutantConcentrations,
+  PollutantKey,
+  UsEpaAqiResult,
+  UsEpaCategoryId,
+  VentilationWindow,
+} from '@/types/aqi';
+
+/**
+ * Computes an AQI sub-index via piecewise linear interpolation:
+ * I = ((I_Hi - I_Lo) / (BP_Hi - BP_Lo)) * (C - BP_Lo) + I_Lo, clamped to [0, 500].
  *
- * All calculations are pure functions for deterministic unit testing with Vitest.
- */
-
-export type PollutantKey = 'pm2_5' | 'pm10' | 'no2' | 'so2' | 'co' | 'o3';
-
-export interface PollutantConcentrations {
-  /** PM2.5 in µg/m³ */
-  pm2_5: number | null;
-  /** PM10 in µg/m³ */
-  pm10: number | null;
-  /** NO2 in µg/m³ */
-  no2: number | null;
-  /** SO2 in µg/m³ */
-  so2: number | null;
-  /** Carbon Monoxide in µg/m³ (Open-Meteo raw unit; converted internally to mg/m³ for CPCB) */
-  co: number | null;
-  /** Ozone in µg/m³ */
-  o3: number | null;
-}
-
-export interface HourlyAirQualityPoint extends PollutantConcentrations {
-  /** ISO-like local timestamp string from Open-Meteo, e.g. "2026-11-27T12:00" */
-  time: string;
-}
-
-export type CpcbCategoryId =
-  | 'good'
-  | 'satisfactory'
-  | 'moderate'
-  | 'poor'
-  | 'very_poor'
-  | 'severe';
-
-export type UsEpaCategoryId =
-  | 'good'
-  | 'moderate'
-  | 'usg'
-  | 'unhealthy'
-  | 'very_unhealthy'
-  | 'hazardous';
-
-export interface AqiSubIndex {
-  pollutant: PollutantKey;
-  concentration: number;
-  unit: string;
-  subIndex: number;
-}
-
-export interface CpcbAqiResult {
-  aqi: number;
-  category: CpcbCategoryId;
-  dominantPollutant: PollutantKey;
-  subIndices: AqiSubIndex[];
-}
-
-export interface UsEpaAqiResult {
-  aqi: number;
-  category: UsEpaCategoryId;
-  dominantPollutant: 'pm2_5' | 'pm10';
-  subIndices: AqiSubIndex[];
-}
-
-export interface Breakpoint {
-  bpLo: number;
-  bpHi: number;
-  iLo: number;
-  iHi: number;
-}
-
-export interface VentilationWindow {
-  startIndex: number;
-  endIndex: number;
-  startTime: string;
-  endTime: string;
-  /** Display end boundary (+1h from second hour slot, e.g. 14:00 to 16:00) */
-  windowEndLabelTime: string;
-  averagePm25: number;
-  minPm25: number;
-  maxPm25: number;
-  averageCpcbAqi: number;
-  averageUsEpaAqi: number;
-}
-
-export interface HourlyChartDatum {
-  index: number;
-  time: string;
-  hourLabel: string;
-  pm2_5: number;
-  pm10: number | null;
-  cpcbAqi: number;
-  cpcbCategory: CpcbCategoryId;
-  usEpaAqi: number;
-  usEpaCategory: UsEpaCategoryId;
-  isSafestWindow: boolean;
-  isWorstWindow: boolean;
-}
-
-export interface AirRhythmAnalysis {
-  hours: HourlyChartDatum[];
-  safestWindow: VentilationWindow;
-  worstWindow: VentilationWindow;
-  minPm25: number;
-  maxPm25: number;
-  averagePm25: number;
-}
-
-export interface OpenMeteoAirQualityResponse {
-  latitude: number;
-  longitude: number;
-  timezone: string;
-  timezone_abbreviation?: string;
-  hourly_units?: Record<string, string>;
-  hourly: {
-    time: string[];
-    pm2_5: (number | null)[];
-    pm10: (number | null)[];
-    nitrogen_dioxide: (number | null)[];
-    sulphur_dioxide: (number | null)[];
-    carbon_monoxide: (number | null)[];
-    ozone: (number | null)[];
-  };
-}
-
-export interface GeocodingResult {
-  id: number;
-  name: string;
-  latitude: number;
-  longitude: number;
-  country: string;
-  country_code?: string;
-  admin1?: string;
-}
-
-/**
- * Official India CPCB NAQI breakpoints (continuous upper-bound intervals to avoid decimal gaps).
- * Units: PM2.5, PM10, NO2, SO2, O3 in µg/m³; CO in mg/m³.
- */
-export const CPCB_BREAKPOINTS: Record<PollutantKey, readonly Breakpoint[]> = {
-  pm2_5: [
-    { bpLo: 0, bpHi: 30, iLo: 0, iHi: 50 },
-    { bpLo: 30, bpHi: 60, iLo: 50, iHi: 100 },
-    { bpLo: 60, bpHi: 90, iLo: 100, iHi: 200 },
-    { bpLo: 90, bpHi: 120, iLo: 200, iHi: 300 },
-    { bpLo: 120, bpHi: 250, iLo: 300, iHi: 400 },
-    { bpLo: 250, bpHi: 380, iLo: 400, iHi: 500 },
-  ],
-  pm10: [
-    { bpLo: 0, bpHi: 50, iLo: 0, iHi: 50 },
-    { bpLo: 50, bpHi: 100, iLo: 50, iHi: 100 },
-    { bpLo: 100, bpHi: 250, iLo: 100, iHi: 200 },
-    { bpLo: 250, bpHi: 350, iLo: 200, iHi: 300 },
-    { bpLo: 350, bpHi: 430, iLo: 300, iHi: 400 },
-    { bpLo: 430, bpHi: 600, iLo: 400, iHi: 500 },
-  ],
-  no2: [
-    { bpLo: 0, bpHi: 40, iLo: 0, iHi: 50 },
-    { bpLo: 40, bpHi: 80, iLo: 50, iHi: 100 },
-    { bpLo: 80, bpHi: 180, iLo: 100, iHi: 200 },
-    { bpLo: 180, bpHi: 280, iLo: 200, iHi: 300 },
-    { bpLo: 280, bpHi: 400, iLo: 300, iHi: 400 },
-    { bpLo: 400, bpHi: 800, iLo: 400, iHi: 500 },
-  ],
-  so2: [
-    { bpLo: 0, bpHi: 40, iLo: 0, iHi: 50 },
-    { bpLo: 40, bpHi: 80, iLo: 50, iHi: 100 },
-    { bpLo: 80, bpHi: 380, iLo: 100, iHi: 200 },
-    { bpLo: 380, bpHi: 800, iLo: 200, iHi: 300 },
-    { bpLo: 800, bpHi: 1600, iLo: 300, iHi: 400 },
-    { bpLo: 1600, bpHi: 2100, iLo: 400, iHi: 500 },
-  ],
-  co: [
-    { bpLo: 0, bpHi: 1.0, iLo: 0, iHi: 50 },
-    { bpLo: 1.0, bpHi: 2.0, iLo: 50, iHi: 100 },
-    { bpLo: 2.0, bpHi: 10.0, iLo: 100, iHi: 200 },
-    { bpLo: 10.0, bpHi: 17.0, iLo: 200, iHi: 300 },
-    { bpLo: 17.0, bpHi: 34.0, iLo: 300, iHi: 400 },
-    { bpLo: 34.0, bpHi: 50.0, iLo: 400, iHi: 500 },
-  ],
-  o3: [
-    { bpLo: 0, bpHi: 50, iLo: 0, iHi: 50 },
-    { bpLo: 50, bpHi: 100, iLo: 50, iHi: 100 },
-    { bpLo: 100, bpHi: 168, iLo: 100, iHi: 200 },
-    { bpLo: 168, bpHi: 208, iLo: 200, iHi: 300 },
-    { bpLo: 208, bpHi: 748, iLo: 300, iHi: 400 },
-    { bpLo: 748, bpHi: 1000, iLo: 400, iHi: 500 },
-  ],
-};
-
-/**
- * US EPA 2024 AQI breakpoints for PM2.5 (revised May 2024 NAAQS) and PM10.
- */
-export const US_EPA_BREAKPOINTS: Record<'pm2_5' | 'pm10', readonly Breakpoint[]> = {
-  pm2_5: [
-    { bpLo: 0.0, bpHi: 9.0, iLo: 0, iHi: 50 },
-    { bpLo: 9.1, bpHi: 35.4, iLo: 51, iHi: 100 },
-    { bpLo: 35.5, bpHi: 55.4, iLo: 101, iHi: 150 },
-    { bpLo: 55.5, bpHi: 125.4, iLo: 151, iHi: 200 },
-    { bpLo: 125.5, bpHi: 225.4, iLo: 201, iHi: 300 },
-    { bpLo: 225.5, bpHi: 325.4, iLo: 301, iHi: 500 },
-  ],
-  pm10: [
-    { bpLo: 0, bpHi: 54, iLo: 0, iHi: 50 },
-    { bpLo: 55, bpHi: 154, iLo: 51, iHi: 100 },
-    { bpLo: 155, bpHi: 254, iLo: 101, iHi: 150 },
-    { bpLo: 255, bpHi: 354, iLo: 151, iHi: 200 },
-    { bpLo: 355, bpHi: 424, iLo: 201, iHi: 300 },
-    { bpLo: 425, bpHi: 504, iLo: 301, iHi: 400 },
-    { bpLo: 505, bpHi: 604, iLo: 401, iHi: 500 },
-  ],
-};
-
-/**
- * Standard piecewise linear interpolation for AQI sub-indices, clamped to [0, 500].
+ * @param concentration - Pollutant concentration in the breakpoint table's unit.
+ * @param breakpoints - Ordered breakpoint segments for the pollutant.
+ * @returns Integer AQI sub-index between 0 and 500.
  */
 export function interpolateAqi(
   concentration: number,
@@ -230,13 +73,19 @@ export function interpolateAqi(
       const raw =
         ((bp.iHi - bp.iLo) / (bp.bpHi - bp.bpLo)) * (clampedC - bp.bpLo) +
         bp.iLo;
-      return Math.min(500, Math.max(0, Math.round(raw)));
+      return Math.min(MAX_AQI_SCORE, Math.max(0, Math.round(raw)));
     }
   }
 
-  return 500;
+  return MAX_AQI_SCORE;
 }
 
+/**
+ * Maps a numeric India CPCB AQI score (0–500) to its official category band.
+ *
+ * @param aqi - Computed CPCB AQI score.
+ * @returns CPCB category identifier.
+ */
 export function getCpcbCategory(aqi: number): CpcbCategoryId {
   if (aqi <= 50) return 'good';
   if (aqi <= 100) return 'satisfactory';
@@ -246,6 +95,12 @@ export function getCpcbCategory(aqi: number): CpcbCategoryId {
   return 'severe';
 }
 
+/**
+ * Maps a numeric US EPA AQI score (0–500) to its category identifier.
+ *
+ * @param aqi - Computed US EPA AQI score.
+ * @returns US EPA category identifier.
+ */
 export function getUsEpaCategory(aqi: number): UsEpaCategoryId {
   if (aqi <= 50) return 'good';
   if (aqi <= 100) return 'moderate';
@@ -255,60 +110,47 @@ export function getUsEpaCategory(aqi: number): UsEpaCategoryId {
   return 'hazardous';
 }
 
+function findDominantSubIndex(subIndices: readonly AqiSubIndex[]): AqiSubIndex {
+  let dominant = subIndices[0];
+  for (const item of subIndices) {
+    if (item.subIndex > dominant.subIndex) {
+      dominant = item;
+    }
+  }
+  return dominant;
+}
+
 /**
- * Calculates India CPCB AQI (0–500) across PM2.5, PM10, NO2, SO2, CO, and O3.
- * Converts CO from Open-Meteo µg/m³ into mg/m³ before applying CPCB breakpoints.
+ * Calculates India CPCB AQI (0–500) across PM2.5, PM10, NO₂, SO₂, CO, and O₃.
+ * Converts Open-Meteo CO (µg/m³) into mg/m³ before applying CPCB breakpoints.
+ *
+ * @param concentrations - Hourly pollutant readings.
+ * @returns CPCB AQI result with dominant pollutant and sub-indices, or null if all inputs are missing/invalid.
  */
 export function calculateCpcbAqi(
   concentrations: PollutantConcentrations,
 ): CpcbAqiResult | null {
   const subIndices: AqiSubIndex[] = [];
-
   const entries: Array<{
     key: PollutantKey;
-    raw: number | null;
     scaled: number | null;
     unit: string;
   }> = [
-    {
-      key: 'pm2_5',
-      raw: concentrations.pm2_5,
-      scaled: concentrations.pm2_5,
-      unit: 'µg/m³',
-    },
-    {
-      key: 'pm10',
-      raw: concentrations.pm10,
-      scaled: concentrations.pm10,
-      unit: 'µg/m³',
-    },
-    {
-      key: 'no2',
-      raw: concentrations.no2,
-      scaled: concentrations.no2,
-      unit: 'µg/m³',
-    },
-    {
-      key: 'so2',
-      raw: concentrations.so2,
-      scaled: concentrations.so2,
-      unit: 'µg/m³',
-    },
+    { key: 'pm2_5', scaled: concentrations.pm2_5, unit: 'µg/m³' },
+    { key: 'pm10', scaled: concentrations.pm10, unit: 'µg/m³' },
+    { key: 'no2', scaled: concentrations.no2, unit: 'µg/m³' },
+    { key: 'so2', scaled: concentrations.so2, unit: 'µg/m³' },
     {
       key: 'co',
-      raw: concentrations.co,
       scaled:
-        concentrations.co !== null && Number.isFinite(concentrations.co)
-          ? Math.max(0, concentrations.co) / 1000
+        concentrations.co !== null &&
+        Number.isFinite(concentrations.co) &&
+        concentrations.co >= 0
+          ? concentrations.co / OPEN_METEO_CO_UG_TO_MG
           : null,
       unit: 'mg/m³',
     },
-    {
-      key: 'o3',
-      raw: concentrations.o3,
-      scaled: concentrations.o3,
-      unit: 'µg/m³',
-    },
+    { key: 'o3', scaled: concentrations.o3, unit: 'µg/m³' },
   ];
 
   for (const entry of entries) {
@@ -317,7 +159,6 @@ export function calculateCpcbAqi(
       Number.isFinite(entry.scaled) &&
       entry.scaled >= 0
     ) {
-      const subIndex = interpolateAqi(entry.scaled, CPCB_BREAKPOINTS[entry.key]);
       subIndices.push({
         pollutant: entry.key,
         concentration:
@@ -325,7 +166,7 @@ export function calculateCpcbAqi(
             ? Number(entry.scaled.toFixed(2))
             : Number(entry.scaled.toFixed(1)),
         unit: entry.unit,
-        subIndex,
+        subIndex: interpolateAqi(entry.scaled, CPCB_BREAKPOINTS[entry.key]),
       });
     }
   }
@@ -334,13 +175,7 @@ export function calculateCpcbAqi(
     return null;
   }
 
-  let dominant = subIndices[0];
-  for (const item of subIndices) {
-    if (item.subIndex > dominant.subIndex) {
-      dominant = item;
-    }
-  }
-
+  const dominant = findDominantSubIndex(subIndices);
   return {
     aqi: dominant.subIndex,
     category: getCpcbCategory(dominant.subIndex),
@@ -351,7 +186,10 @@ export function calculateCpcbAqi(
 
 /**
  * Calculates US EPA AQI (0–500) using 2024 PM2.5 and PM10 breakpoints.
- * Truncates PM2.5 to 0.1 µg/m³ and PM10 to integer µg/m³ per EPA spec.
+ * Truncates PM2.5 to 0.1 µg/m³ and PM10 to integer µg/m³ per EPA specification.
+ *
+ * @param concentrations - PM2.5 and PM10 concentrations in µg/m³.
+ * @returns US EPA AQI result or null if neither PM2.5 nor PM10 is valid.
  */
 export function calculateUsEpaAqi(
   concentrations: Pick<PollutantConcentrations, 'pm2_5' | 'pm10'>,
@@ -390,13 +228,7 @@ export function calculateUsEpaAqi(
     return null;
   }
 
-  let dominant = subIndices[0];
-  for (const item of subIndices) {
-    if (item.subIndex > dominant.subIndex) {
-      dominant = item;
-    }
-  }
-
+  const dominant = findDominantSubIndex(subIndices);
   return {
     aqi: dominant.subIndex,
     category: getUsEpaCategory(dominant.subIndex),
@@ -406,7 +238,10 @@ export function calculateUsEpaAqi(
 }
 
 /**
- * Formats an ISO-like Open-Meteo local timestamp ("2026-11-27T14:00") into "14:00" or "2 PM".
+ * Formats an Open-Meteo local timestamp ("YYYY-MM-DDTHH:00") into 12-hour clock label ("2 PM").
+ *
+ * @param isoLocalTime - ISO-like local date-time string.
+ * @returns Formatted 12-hour display label.
  */
 export function formatHourLabel(isoLocalTime: string): string {
   const timePart = isoLocalTime.split('T')[1] ?? '00:00';
@@ -418,7 +253,10 @@ export function formatHourLabel(isoLocalTime: string): string {
 }
 
 /**
- * Adds 1 hour to an ISO-like "YYYY-MM-DDTHH:00" string for end-of-window display.
+ * Advances an ISO-like local timestamp ("YYYY-MM-DDTHH:00") by one hour.
+ *
+ * @param isoLocalTime - Local timestamp string.
+ * @returns Timestamp one hour later in "YYYY-MM-DDTHH:00" format.
  */
 export function addOneHourIsoLocal(isoLocalTime: string): string {
   const [datePart, timePart = '00:00'] = isoLocalTime.split('T');
@@ -436,7 +274,10 @@ export function addOneHourIsoLocal(isoLocalTime: string): string {
 }
 
 /**
- * Parses Open-Meteo hourly response into normalized hourly points.
+ * Parses Open-Meteo hourly parallel arrays into normalized hourly objects.
+ *
+ * @param response - Raw Open-Meteo air quality payload.
+ * @returns Array of hourly air quality points.
  */
 export function parseOpenMeteoHourly(
   response: OpenMeteoAirQualityResponse,
@@ -461,7 +302,11 @@ export function parseOpenMeteoHourly(
 }
 
 /**
- * Selects the next 24 hours starting at or closest to `nowLocalIso` (or index 0 if omitted).
+ * Slices up to 24 consecutive hourly readings starting at or after `nowLocalHourPrefix`.
+ *
+ * @param points - Normalized hourly forecast points.
+ * @param nowLocalHourPrefix - Optional "YYYY-MM-DDTHH:00" cutoff in the city's timezone.
+ * @returns Slice of up to 24 upcoming hourly points.
  */
 export function selectNext24Hours(
   points: HourlyAirQualityPoint[],
@@ -485,9 +330,16 @@ export function selectNext24Hours(
 }
 
 /**
- * Gets current local hour string formatted as "YYYY-MM-DDTHH:00" in a given IANA timezone.
+ * Computes the current local hour prefix ("YYYY-MM-DDTHH:00") for an IANA timezone.
+ *
+ * @param timeZone - IANA timezone identifier (e.g. "Asia/Kolkata").
+ * @param date - Reference Date instance (defaults to current time).
+ * @returns Formatted local hour prefix string.
  */
-export function getLocalHourPrefix(timeZone: string, date: Date = new Date()): string {
+export function getLocalHourPrefix(
+  timeZone: string,
+  date: Date = new Date(),
+): string {
   try {
     const parts = new Intl.DateTimeFormat('en-CA', {
       timeZone,
@@ -498,24 +350,27 @@ export function getLocalHourPrefix(timeZone: string, date: Date = new Date()): s
       hourCycle: 'h23',
     }).formatToParts(date);
 
-    const get = (type: string) => parts.find((p) => p.type === type)?.value ?? '00';
+    const get = (type: string): string =>
+      parts.find((p) => p.type === type)?.value ?? '00';
     return `${get('year')}-${get('month')}-${get('day')}T${get('hour')}:00`;
   } catch {
-    return date.toISOString().slice(0, 13) + ':00';
+    return `${date.toISOString().slice(0, 13)}:00`;
   }
 }
 
 /**
- * Analyzes 24 hours of hourly air quality data to find:
- * - Single safest 2-hour ventilation window (lowest 2-hour mean PM2.5)
- * - Worst 2-hour peak-smog window to avoid (highest 2-hour mean PM2.5)
+ * Analyzes 24 hours of PM2.5 readings to locate the single safest 2-hour ventilation
+ * window (lowest 2-hour mean PM2.5) and the worst peak-smog 2-hour window.
+ *
+ * @param next24Hours - Array of hourly points across a 24-hour horizon.
+ * @returns Full chart dataset and window metrics, or null if fewer than 2 valid PM2.5 points exist.
  */
 export function analyzeAirRhythm(
   next24Hours: HourlyAirQualityPoint[],
 ): AirRhythmAnalysis | null {
   const validPoints = next24Hours.filter(
     (p): p is HourlyAirQualityPoint & { pm2_5: number } =>
-      p.pm2_5 !== null && Number.isFinite(p.pm2_5),
+      p.pm2_5 !== null && Number.isFinite(p.pm2_5) && p.pm2_5 >= 0,
   );
 
   if (validPoints.length < 2) {
@@ -594,17 +449,12 @@ export function analyzeAirRhythm(
   };
 }
 
-export interface InitialDashboardSnapshot {
-  cpcb: CpcbAqiResult | null;
-  usEpa: UsEpaAqiResult | null;
-  rhythm: AirRhythmAnalysis | null;
-  currentPm25: number;
-  currentTimeIso: string;
-  timezoneLabel: string;
-}
-
 /**
- * Pure transformer turning an Open-Meteo response into the dashboard snapshot.
+ * Pure transformer converting an Open-Meteo air-quality payload into the dashboard snapshot.
+ *
+ * @param raw - Raw Open-Meteo response.
+ * @param referenceDate - Reference timestamp for locating the current local hour.
+ * @returns Normalized dashboard snapshot or null if no hourly readings exist.
  */
 export function buildDashboardSnapshot(
   raw: OpenMeteoAirQualityResponse,
@@ -633,7 +483,13 @@ export function buildDashboardSnapshot(
 }
 
 /**
- * Fetches hourly air quality forecast from Open-Meteo (no API key required).
+ * Fetches live 2-day hourly air quality data from Open-Meteo (no API key required).
+ *
+ * @param latitude - Location latitude in decimal degrees.
+ * @param longitude - Location longitude in decimal degrees.
+ * @param signal - Optional AbortSignal for request cancellation.
+ * @param revalidateSeconds - Optional Next.js ISR revalidation interval in seconds.
+ * @returns Parsed Open-Meteo air quality JSON response.
  */
 export async function fetchAirQualityData(
   latitude: number,
@@ -641,7 +497,7 @@ export async function fetchAirQualityData(
   signal?: AbortSignal,
   revalidateSeconds?: number,
 ): Promise<OpenMeteoAirQualityResponse> {
-  const url = new URL('https://air-quality-api.open-meteo.com/v1/air-quality');
+  const url = new URL(OPEN_METEO_AIR_QUALITY_URL);
   url.searchParams.set('latitude', latitude.toFixed(4));
   url.searchParams.set('longitude', longitude.toFixed(4));
   url.searchParams.set(
@@ -649,7 +505,7 @@ export async function fetchAirQualityData(
     'pm10,pm2_5,carbon_monoxide,nitrogen_dioxide,sulphur_dioxide,ozone',
   );
   url.searchParams.set('timezone', 'auto');
-  url.searchParams.set('forecast_days', '2');
+  url.searchParams.set('forecast_days', OPEN_METEO_FORECAST_DAYS);
 
   const fetchInit: RequestInit & { next?: { revalidate: number } } =
     typeof revalidateSeconds === 'number'
@@ -657,7 +513,6 @@ export async function fetchAirQualityData(
       : { signal, cache: 'no-store' };
 
   const response = await fetch(url.toString(), fetchInit);
-
   if (!response.ok) {
     throw new Error(`Air quality request failed (${response.status})`);
   }
@@ -672,19 +527,23 @@ export async function fetchAirQualityData(
 
 /**
  * Searches cities via Open-Meteo Geocoding API (no API key required).
+ *
+ * @param query - User city search query (minimum 2 characters).
+ * @param signal - Optional AbortSignal for request cancellation.
+ * @returns Matching geocoding results (empty array for queries under 2 characters).
  */
 export async function searchCities(
   query: string,
   signal?: AbortSignal,
 ): Promise<GeocodingResult[]> {
   const trimmed = query.trim();
-  if (trimmed.length < 2) {
+  if (trimmed.length < MIN_CITY_QUERY_LENGTH) {
     return [];
   }
 
-  const url = new URL('https://geocoding-api.open-meteo.com/v1/search');
+  const url = new URL(OPEN_METEO_GEOCODING_URL);
   url.searchParams.set('name', trimmed);
-  url.searchParams.set('count', '6');
+  url.searchParams.set('count', GEOCODING_MAX_RESULTS);
   url.searchParams.set('language', 'en');
   url.searchParams.set('format', 'json');
 

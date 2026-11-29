@@ -2,9 +2,9 @@
 
 import { useEffect } from 'react';
 import { BookOpen, ExternalLink, X } from 'lucide-react';
-import type { Language } from '@/lib/i18n';
-import { PHASE_B_TRANSLATIONS } from '@/lib/i18nPhaseB';
-import { METHODOLOGY_SOURCES } from '@/lib/knowledgeBase';
+import { METHODOLOGY_SOURCES } from '@/constants/knowledgeBase';
+import { pickLocalized, TRANSLATIONS } from '@/lib/i18n';
+import type { Language } from '@/types/i18n';
 
 interface MethodologyDrawerProps {
   isOpen: boolean;
@@ -17,11 +17,11 @@ export function MethodologyDrawer({
   onClose,
   language,
 }: MethodologyDrawerProps) {
-  const t = PHASE_B_TRANSLATIONS[language].methodology;
+  const t = TRANSLATIONS[language].methodology;
 
   useEffect(() => {
     if (!isOpen) return;
-    function handleKeyDown(e: KeyboardEvent) {
+    function handleKeyDown(e: KeyboardEvent): void {
       if (e.key === 'Escape') {
         onClose();
       }
@@ -85,7 +85,7 @@ export function MethodologyDrawer({
                   className="rounded-xl border border-slate-200 bg-slate-50 p-3.5"
                 >
                   <p className="text-xs font-bold text-slate-950">{f.name}</p>
-                  <p className="mt-1 rounded bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900 border border-slate-200">
+                  <p className="mt-1 rounded border border-slate-200 bg-white px-2.5 py-1.5 font-mono text-xs text-slate-900">
                     {f.equation}
                   </p>
                   <p className="mt-1.5 text-xs text-slate-700">{f.note}</p>
@@ -114,14 +114,18 @@ export function MethodologyDrawer({
                       rel="noopener noreferrer"
                       className="inline-flex items-center gap-1 text-xs font-bold text-sky-900 underline hover:text-sky-700 focus-visible:outline-2 focus-visible:outline-slate-950"
                     >
-                      <span>{language === 'hi' ? src.titleHi : src.titleEn}</span>
+                      <span>
+                        {pickLocalized(src.titleEn, src.titleHi, language)}
+                      </span>
                       <ExternalLink className="h-3.5 w-3.5" aria-hidden="true" />
                     </a>
                   </div>
                   <p className="mt-1.5 text-xs leading-relaxed text-slate-800">
-                    {language === 'hi'
-                      ? src.formulaSummaryHi
-                      : src.formulaSummaryEn}
+                    {pickLocalized(
+                      src.formulaSummaryEn,
+                      src.formulaSummaryHi,
+                      language,
+                    )}
                   </p>
                 </li>
               ))}

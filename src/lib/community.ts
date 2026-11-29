@@ -2,39 +2,36 @@
  * Pure Community & RWA Impact Simulator and Bilingual WhatsApp Smog Alert formatter.
  */
 
-export interface CommunityImpactResult {
-  families: number;
-  weeklyTripsReplaced: number;
-  monthlyTripsAvoided: number;
-  monthlyDistanceKmAvoided: number;
-  monthlyCo2SavedKg: number;
-  monthlyTailpipePm25AvoidedG: number;
-  constants: {
-    avgTripKm: number;
-    co2KgPerKm: number;
-    pm25GramsPerKm: number;
-    weeksPerMonth: number;
-  };
-}
+import { COMMUNITY_CONSTANTS, COMMUNITY_LIMITS } from '@/constants/community';
+import type { CommunityImpactResult, SmogAlertCardInput } from '@/types/community';
 
-export const COMMUNITY_CONSTANTS = {
-  avgTripKm: 12,
-  /** Weighted Indian urban mixed car/two-wheeler tailpipe CO2 factor (kg/km) */
-  co2KgPerKm: 0.145,
-  /** Primary exhaust + brake/tire PM2.5 emission factor (g/km) */
-  pm25GramsPerKm: 0.045,
-  weeksPerMonth: 4.33,
-} as const;
+export { COMMUNITY_CONSTANTS, COMMUNITY_LIMITS } from '@/constants/community';
+export type { CommunityImpactResult, SmogAlertCardInput } from '@/types/community';
 
 /**
- * Calculates transparent monthly CO2 saved (kg) and local tailpipe PM2.5 avoided (g).
+ * Calculates transparent monthly CO₂ saved (kg) and local tailpipe PM2.5 avoided (g)
+ * from colony/RWA participation and weekly private-trip replacements.
+ *
+ * @param families - Number of participating families (clamped to 10–200).
+ * @param weeklyTripsReplaced - Weekly trips replaced per family (clamped to 1–10).
+ * @returns Monthly trip, distance, CO₂, and PM2.5 savings breakdown.
  */
 export function calculateCommunityImpact(
   families: number,
   weeklyTripsReplaced: number,
 ): CommunityImpactResult {
-  const safeFamilies = Math.min(200, Math.max(10, Math.round(families)));
-  const safeTrips = Math.min(10, Math.max(1, Math.round(weeklyTripsReplaced)));
+  const safeFamilies = Number.isFinite(families)
+    ? Math.min(
+        COMMUNITY_LIMITS.maxFamilies,
+        Math.max(COMMUNITY_LIMITS.minFamilies, Math.round(families)),
+      )
+    : COMMUNITY_LIMITS.minFamilies;
+  const safeTrips = Number.isFinite(weeklyTripsReplaced)
+    ? Math.min(
+        COMMUNITY_LIMITS.maxTrips,
+        Math.max(COMMUNITY_LIMITS.minTrips, Math.round(weeklyTripsReplaced)),
+      )
+    : COMMUNITY_LIMITS.minTrips;
 
   const monthlyTripsAvoided = Math.round(
     safeFamilies * safeTrips * COMMUNITY_CONSTANTS.weeksPerMonth,
@@ -62,18 +59,11 @@ export function calculateCommunityImpact(
   };
 }
 
-export interface SmogAlertCardInput {
-  cityNameEn: string;
-  cityNameHi: string;
-  cpcbAqi: number;
-  cpcbCategoryEn: string;
-  cpcbCategoryHi: string;
-  safestWindowRange: string;
-  worstWindowRange: string;
-}
-
 /**
- * Formats a clean English + Hindi smog alert message ready for family or RWA WhatsApp groups.
+ * Formats a clean English + Hindi smog alert card ready to paste into WhatsApp groups.
+ *
+ * @param input - City names, live CPCB score/labels, and safest/worst 2-hour windows.
+ * @returns Formatted multiline bilingual alert message.
  */
 export function formatBilingualSmogAlert(input: SmogAlertCardInput): string {
   const {

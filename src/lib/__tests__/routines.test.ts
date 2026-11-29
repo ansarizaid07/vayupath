@@ -93,4 +93,21 @@ describe('generateHouseholdRoutine & buildRoutineIcs', () => {
       expect(/^[A-Z0-9-]+:/.test(line)).toBe(true);
     }
   });
+
+  it('sanitizes blank city names and escapes semicolons/newlines in .ics payloads', () => {
+    const ics = buildRoutineIcs(
+      {
+        profile: DEFAULT_HOUSEHOLD_PROFILE,
+        cpcbAqi: 180,
+        safestWindow: SAMPLE_SAFE_WINDOW,
+        worstWindow: SAMPLE_WORST_WINDOW,
+        cityName: '   ',
+        language: 'en',
+        startDateIso: '2026-11-27',
+      },
+      '1d',
+    );
+    expect(ics).toContain('LOCATION:City\r\n');
+    expect(ics.match(/BEGIN:VEVENT\r\n/g)).toHaveLength(1);
+  });
 });

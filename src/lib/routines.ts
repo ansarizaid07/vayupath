@@ -1,122 +1,37 @@
 /**
- * Pure 1-day and 7-day low-emission routine planner + RFC 5545 .ics calendar exporter.
+ * Pure 1-day and 7-day low-emission routine planner and RFC 5545 .ics calendar exporter.
  */
 
-import { formatHourLabel, type VentilationWindow } from './aqi';
-import type { HouseholdProfile } from './household';
-import type { Language } from './i18n';
+import {
+  DEFAULT_ICS_DTSTAMP,
+  ICS_PRODUCT_ID,
+  POOR_CPCB_THRESHOLD,
+  SEVERE_CPCB_THRESHOLD,
+  SEVEN_DAY_THEMES,
+} from '@/constants/routines';
+import { formatHourLabel } from '@/lib/aqi';
+import type { HouseholdProfile } from '@/types/household';
+import type { Language } from '@/types/i18n';
+import type {
+  RoutineDayPlan,
+  RoutineGeneratorInput,
+  RoutineHorizon,
+  RoutineSlot,
+} from '@/types/routines';
 
-export type RoutineHorizon = '1d' | '7d';
-
-export interface RoutineSlot {
-  id: string;
-  timeWindow: string;
-  category: 'ventilation' | 'outing' | 'commute' | 'indoor' | 'seal';
-  title: string;
-  detail: string;
-}
-
-export interface RoutineDayPlan {
-  dayIndex: number;
-  dateIso: string;
-  dayLabel: string;
-  theme: string;
-  slots: RoutineSlot[];
-}
-
-export interface RoutineGeneratorInput {
-  profile: HouseholdProfile;
-  cpcbAqi: number;
-  safestWindow: VentilationWindow;
-  worstWindow: VentilationWindow;
-  cityName: string;
-  language: Language;
-  /** Optional YYYY-MM-DD override for deterministic testing */
-  startDateIso?: string;
-}
-
-const SEVEN_DAY_THEMES: Record<
-  Language,
-  Array<{ title: string; bonusTip: string }>
-> = {
-  en: [
-    {
-      title: 'Baseline Clean-Window & Filter Reset',
-      bonusTip:
-        'Check window gaps and run wet-mop cleanup before opening doors in the safest 2-hour window.',
-    },
-    {
-      title: 'Commute Swap & Peak-Hour Shield',
-      bonusTip:
-        'Test a lower-exposure commute (metro, carpool, or shifted start time) to skip morning traffic plumes.',
-    },
-    {
-      title: 'Low-Fume Kitchen & Cross-Ventilation',
-      bonusTip:
-        'Keep kitchen exhaust active while cooking and avoid incense/dhoop indoors.',
-    },
-    {
-      title: 'Mid-Week Indoor Play & Active Recovery',
-      bonusTip:
-        'Schedule stretching, yoga, or indoor games for children during peak smog hours.',
-    },
-    {
-      title: 'Zero-Emission Friday & Carpool Check',
-      bonusTip:
-        'Combine errands into one trip or coordinate a neighbour carpool/metro ride.',
-    },
-    {
-      title: 'Weekend Family Outing in Cleanest Slot',
-      bonusTip:
-        'Time errands or park visits strictly inside the safest 2-hour window when CPCB AQI allows.',
-    },
-    {
-      title: 'Weekly Review & RWA Community Share',
-      bonusTip:
-        'Clean fan/purifier pre-filters and share next week’s safest window habits with your colony group.',
-    },
-  ],
-  hi: [
-    {
-      title: 'साफ़ समय और घर रीसेट दिवस',
-      bonusTip:
-        'सबसे साफ़ 2-घंटे में खिड़कियाँ खोलने से पहले गीला पोंछा लगाएं और दरवाज़ों की दरारें जांचें।',
-    },
-    {
-      title: 'यात्रा बदलाव और पीक-स्मॉग बचाव',
-      bonusTip:
-        'सुबह के ट्रैफ़िक धुएं से बचने के लिए मेट्रो, कारपूल या बदले हुए समय की यात्रा अपनाएं।',
-    },
-    {
-      title: 'कम धुएं वाली रसोई और क्रॉस-वेंटिलेशन',
-      bonusTip:
-        'खाना बनाते समय एग्ज़ॉस्ट चलाएं और घर में अगरबत्ती/धूप से बचें।',
-    },
-    {
-      title: 'मध्य-सप्ताह इनडोर खेल और व्यायाम',
-      bonusTip:
-        'पीक-स्मॉग के घंटों में बच्चों के लिए घर के अंदर खेल, योग या स्ट्रेचिंग रखें।',
-    },
-    {
-      title: 'कम-उत्सर्जन शुक्रवार और कारपूल',
-      bonusTip:
-        'बाहर के काम एक ही ट्रिप में निपटाएं या पड़ोसियों के साथ कारपूल/मेट्रो चुनें।',
-    },
-    {
-      title: 'सप्ताहांत सुरक्षित समय में परिवार सैर',
-      bonusTip:
-        'CPCB AQI अनुमति दे तो बाहर के काम केवल सबसे साफ़ 2-घंटे के स्लॉट में ही रखें।',
-    },
-    {
-      title: 'साप्ताहिक समीक्षा और RWA साझा दिवस',
-      bonusTip:
-        'पंखे/प्यूरीफ़ायर का प्री-फ़िल्टर साफ़ करें और कॉलोनी ग्रुप में अगले सप्ताह की आदतें साझा करें।',
-    },
-  ],
-};
+export type {
+  RoutineDayPlan,
+  RoutineGeneratorInput,
+  RoutineHorizon,
+  RoutineSlot,
+  RoutineSlotCategory,
+} from '@/types/routines';
 
 function addDaysIso(baseDateIso: string, offsetDays: number): string {
   const [y, m, d] = baseDateIso.split('-').map(Number);
+  if ([y, m, d].some((n) => Number.isNaN(n))) {
+    return '2026-11-27';
+  }
   const dt = new Date(Date.UTC(y, m - 1, d + offsetDays));
   const yyyy = dt.getUTCFullYear();
   const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
@@ -129,14 +44,14 @@ function getCommuteAdvice(
   cpcbAqi: number,
   language: Language,
 ): { title: string; detail: string } {
-  const highSmog = cpcbAqi > 200;
+  const highSmog = cpcbAqi > POOR_CPCB_THRESHOLD;
   if (language === 'hi') {
     switch (profile.commuteMode) {
       case 'two_wheeler':
         return {
           title: 'दोपहिया यात्रा में बदलाव / सुरक्षा',
           detail: highSmog
-            ? 'खराब/गंभीर AQI पर दोपहिया की जगह मेट्रो या कारपूल अपनाएं; अनिर्वाय होने पर सही फिट वाला N95/N99 पहनें।'
+            ? 'खराब/गंभीर AQI पर दोपहिया की जगह मेट्रो या कारपूल अपनाएं; अनिवार्य होने पर सही फिट वाला N95/N99 पहनें।'
             : 'भीड़भाड़ वाली सड़कों की जगह संभव हो तो मेट्रो/कारपूल लें और N95 मास्क साथ रखें।',
         };
       case 'car':
@@ -219,7 +134,7 @@ function getIndoorAlternative(
       parts.push('बच्चों के लिए इनडोर पहेलियाँ, ड्रॉइंग या स्ट्रेचिंग खेल रखें');
     }
     if (profile.seniors60Plus > 0) {
-      parts.push('बुजुर्गों के लिए कमरे में हल्की चहलकदमी और प्राणायाम की जगह शांत इनडोर विश्राम रखें');
+      parts.push('बुजुर्गों के लिए कमरे में हल्की चहलकदमी और शांत इनडोर विश्राम रखें');
     }
     if (profile.cookingFuel === 'biomass') {
       parts.push('बायोमास धुएं से बचने के लिए LPG/इंडक्शन पर पकाएं और एग्ज़ॉस्ट चलाएं');
@@ -227,7 +142,7 @@ function getIndoorAlternative(
     if (parts.length === 0) {
       parts.push('व्यायाम घर के अंदर करें, गीला पोंछा लगाएं और धूप/अगरबत्ती न जलाएं');
     }
-    if (cpcbAqi > 300 && hasSensitive) {
+    if (cpcbAqi > SEVERE_CPCB_THRESHOLD && hasSensitive) {
       parts.push('बहुत खराब/गंभीर स्तर पर संवेदनशील सदस्यों को बाहर न भेजें');
     }
     return {
@@ -249,7 +164,7 @@ function getIndoorAlternative(
   if (parts.length === 0) {
     parts.push('Move workouts indoors, wet-mop floors, and skip incense/dhoop');
   }
-  if (cpcbAqi > 300 && hasSensitive) {
+  if (cpcbAqi > SEVERE_CPCB_THRESHOLD && hasSensitive) {
     parts.push('Avoid non-essential outdoor trips for sensitive family members');
   }
   return {
@@ -259,7 +174,12 @@ function getIndoorAlternative(
 }
 
 /**
- * Generates a personalized 1-day or 7-day low-emission household routine.
+ * Generates a personalized 1-day or 7-day low-emission household routine
+ * anchored to the live safest 2-hour ventilation window.
+ *
+ * @param input - Household profile, live AQI metrics, windows, city name, and language.
+ * @param horizon - `'1d'` for today only or `'7d'` for a full week.
+ * @returns Ordered list of daily plans with categorized time slots.
  */
 export function generateHouseholdRoutine(
   input: RoutineGeneratorInput,
@@ -278,12 +198,11 @@ export function generateHouseholdRoutine(
     startDateIso ?? safestWindow.startTime.slice(0, 10) ?? '2026-11-27';
   const safestRange = `${formatHourLabel(safestWindow.startTime)} – ${formatHourLabel(safestWindow.windowEndLabelTime)}`;
   const worstRange = `${formatHourLabel(worstWindow.startTime)} – ${formatHourLabel(worstWindow.windowEndLabelTime)}`;
-  const severeMode = cpcbAqi > 300;
+  const severeMode = cpcbAqi > SEVERE_CPCB_THRESHOLD;
   const totalDays = horizon === '1d' ? 1 : 7;
 
   const commute = getCommuteAdvice(profile, cpcbAqi, language);
   const indoor = getIndoorAlternative(profile, cpcbAqi, language);
-
   const plans: RoutineDayPlan[] = [];
 
   for (let i = 0; i < totalDays; i++) {
@@ -310,10 +229,10 @@ export function generateHouseholdRoutine(
         detail:
           language === 'hi'
             ? severeMode
-              ? `बाहरी हवा गंभीर श्रेणी में है — केवल 15–20 मिनट संक्षिप्त वेंटिलेशन करें या HEPA/CR बॉक्स चलाएं।`
+              ? 'बाहरी हवा गंभीर श्रेणी में है — केवल 15–20 मिनट संक्षिप्त वेंटिलेशन करें या HEPA/CR बॉक्स चलाएं।'
               : `ताज़ी हवा बदलने के लिए विपरीत खिड़कियाँ 20–30 मिनट खोलें (अनुमानित PM2.5 ~${safestWindow.averagePm25} µg/m³)।`
             : severeMode
-              ? `Outdoor air is Very Poor/Severe — limit open-window airing to 15–20 mins or keep filtered indoor air running.`
+              ? 'Outdoor air is Very Poor/Severe — limit open-window airing to 15–20 mins or keep filtered indoor air running.'
               : `Open opposite windows for 20–30 mins to flush stale indoor air (forecast PM2.5 ~${safestWindow.averagePm25} µg/m³).`,
       },
       {
@@ -389,30 +308,34 @@ function escapeIcsText(text: string): string {
 function toIcsDateTime(dateIso: string, hourMinuteFromIso: string): string {
   const cleanDate = dateIso.replace(/-/g, '');
   const timePart = (hourMinuteFromIso.split('T')[1] ?? '12:00').slice(0, 5);
-  const cleanTime = timePart.replace(':', '') + '00';
+  const cleanTime = `${timePart.replace(':', '')}00`;
   return `${cleanDate}T${cleanTime}`;
 }
 
 /**
- * Generates a valid RFC 5545 .ics calendar payload for Google Calendar / Apple / Outlook import
- * with zero OAuth or login required.
+ * Generates an RFC 5545 compliant `.ics` calendar string for direct Google Calendar,
+ * Apple Calendar, or Outlook import with zero OAuth or login required.
+ *
+ * @param input - Routine parameters used to schedule events in the safest 2-hour window.
+ * @param horizon - `'1d'` for 1 event or `'7d'` for 7 daily events.
+ * @returns CRLF-delimited VCALENDAR payload.
  */
 export function buildRoutineIcs(
   input: RoutineGeneratorInput,
   horizon: RoutineHorizon,
 ): string {
   const plans = generateHouseholdRoutine(input, horizon);
-  const dtStamp = '20261127T063000Z';
+  const safeCityName = input.cityName.trim() || 'City';
   const lines: string[] = [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
-    'PRODID:-//VayuPath//Urban Air Quality Assistant//EN',
+    `PRODID:${ICS_PRODUCT_ID}`,
     'CALSCALE:GREGORIAN',
     'METHOD:PUBLISH',
-    `X-WR-CALNAME:${escapeIcsText(`VayuPath Clean-Air Routine (${input.cityName})`)}`,
+    `X-WR-CALNAME:${escapeIcsText(`VayuPath Clean-Air Routine (${safeCityName})`)}`,
   ];
 
-  plans.forEach((plan) => {
+  for (const plan of plans) {
     const startDt = toIcsDateTime(plan.dateIso, input.safestWindow.startTime);
     const endDt = toIcsDateTime(
       plan.dateIso,
@@ -421,8 +344,8 @@ export function buildRoutineIcs(
 
     const summary =
       input.language === 'hi'
-        ? `VayuPath: सबसे साफ़ वेंटिलेशन व बाहरी समय (${input.cityName})`
-        : `VayuPath: Safest Ventilation & Outdoor Slot (${input.cityName})`;
+        ? `VayuPath: सबसे साफ़ वेंटिलेशन व बाहरी समय (${safeCityName})`
+        : `VayuPath: Safest Ventilation & Outdoor Slot (${safeCityName})`;
 
     const description = [
       `${plan.dayLabel} — ${plan.theme}`,
@@ -434,16 +357,16 @@ export function buildRoutineIcs(
     lines.push(
       'BEGIN:VEVENT',
       `UID:vayupath-${plan.dateIso}-day${plan.dayIndex}@vayupath.local`,
-      `DTSTAMP:${dtStamp}`,
+      `DTSTAMP:${DEFAULT_ICS_DTSTAMP}`,
       `DTSTART:${startDt}`,
       `DTEND:${endDt}`,
       `SUMMARY:${escapeIcsText(summary)}`,
-      `LOCATION:${escapeIcsText(input.cityName)}`,
+      `LOCATION:${escapeIcsText(safeCityName)}`,
       `DESCRIPTION:${escapeIcsText(description)}`,
       'END:VEVENT',
     );
-  });
+  }
 
   lines.push('END:VCALENDAR');
-  return lines.join('\r\n') + '\r\n';
+  return `${lines.join('\r\n')}\r\n`;
 }
